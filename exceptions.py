@@ -1,0 +1,2 @@
+class InvalidTaskStateError(Exception):
+    pass

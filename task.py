@@ -30,3 +30,4 @@ class Task:
         if self._status != TaskStatus.RUNNING:
             raise InvalidTaskStateError("Only running tasks can be completed.")
         self._status = TaskStatus.COMPLETED
+

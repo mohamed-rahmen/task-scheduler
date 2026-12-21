@@ -2,11 +2,13 @@ from task import Task
 from scheduling_strategy import SchedulingStrategy
 from exceptions import DuplicateTaskError, InvalidTaskStateError
 from task_status import TaskStatus
+from worker import Worker
 
 
 class TaskScheduler:
-    def __init__(self, strategy: SchedulingStrategy) -> None:
+    def __init__(self, strategy: SchedulingStrategy, worker: Worker) -> None:
         self._strategy = strategy
+        self._worker = worker
         self._tasks: list[Task] = []
 
     def add_task(self, task: Task) -> None:
@@ -28,13 +30,7 @@ class TaskScheduler:
         task = self._take_next_task()
         if task is None:
             return None
-        task.start()
-        try:
-            task.function()
-        except Exception:
-            task.fail()
-        else:
-            task.complete()
+        self._worker.execute(task)
         return task
 
     def run_all(self) -> list[Task]:
@@ -45,5 +41,3 @@ class TaskScheduler:
                 break
             executed_tasks.append(task)
         return executed_tasks
-
-

@@ -6,7 +6,7 @@ from task_status import TaskStatus
 from task import Task
 import pytest
 from exceptions import DuplicateTaskError, InvalidTaskStateError
-
+from worker import Worker
 def test_run_next_success() -> None:
     executed = []
 
@@ -15,7 +15,7 @@ def test_run_next_success() -> None:
 
     task = Task("A", 5, 1, my_function)
 
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
     scheduler.add_task(task)
 
     result = scheduler.run_next()
@@ -31,7 +31,7 @@ def test_run_next_failure() -> None:
 
     task = Task("A", 5, 1, failing_function)
 
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
     scheduler.add_task(task)
 
     result = scheduler.run_next()
@@ -41,12 +41,12 @@ def test_run_next_failure() -> None:
 
 
 def test_run_next_empty() -> None:
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
 
     assert scheduler.run_next() is None
 
 def test_duplicate_task_id() -> None:
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
 
     task1 = Task("A", 5, 1, lambda: None)
     task2 = Task("A", 10, 3, lambda: None)
@@ -60,7 +60,7 @@ def test_duplicate_task_id() -> None:
     assert scheduler.run_next() is None
 
 def test_add_non_pending_task() -> None:
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
 
     task = Task("A", 5, 1, lambda: None)
     task.start()
@@ -81,7 +81,7 @@ def test_add_non_pending_task() -> None:
 )
 def test_execution_order(strategy, expected_order):
     executed = []
-    scheduler = TaskScheduler(strategy)
+    scheduler = TaskScheduler(strategy,Worker())
 
     scheduler.add_task(Task("A", 5, 1, lambda: executed.append("A")))
     scheduler.add_task(Task("B", 10, 3, lambda: executed.append("B")))
@@ -95,7 +95,7 @@ def test_execution_order(strategy, expected_order):
 
 
 def test_run_all_mixed_results() -> None:
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
 
     def failing_function():
         raise ValueError("Task failed")
@@ -119,6 +119,6 @@ def test_run_all_mixed_results() -> None:
     assert scheduler.run_next() is None
 
 def test_run_all_empty() -> None:
-    scheduler = TaskScheduler(FifoStrategy())
+    scheduler = TaskScheduler(FifoStrategy(),Worker())
 
     assert scheduler.run_all() == []

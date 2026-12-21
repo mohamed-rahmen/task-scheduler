@@ -141,3 +141,27 @@ def test_equal_tasks(strategy) -> None:
     task2 = Task("B", 10, 3, lambda: None)
 
     assert strategy.select_task([task1, task2]) is task1
+
+def test_actual_duration(monkeypatch) -> None:
+    times = iter([100.0, 105.0])
+    monkeypatch.setattr(
+        "task.perf_counter",
+        lambda: next(times)
+    )
+    task = Task("A", 10, 1, lambda: None)
+    assert task.actual_duration is None
+    task.start()
+    task.complete()
+    assert task.actual_duration == 5.0
+
+def test_failed_task_duration(monkeypatch) -> None:
+    times = iter([100.0, 103.0])
+    monkeypatch.setattr("task.perf_counter", lambda: next(times))
+
+    task = Task("A", 10, 1, lambda: None)
+
+    task.start()
+    task.fail()
+
+    assert task.actual_duration == 3.0
+    assert task.status == TaskStatus.FAILED

@@ -1,5 +1,7 @@
 from task_schedule import TaskScheduler
 from fifo_strategy import FifoStrategy
+from priority_strategy import PriorityStrategy
+from  sjf_strategy import SJFStrategy
 from task_status import TaskStatus
 from task import Task
 import pytest
@@ -67,3 +69,56 @@ def test_add_non_pending_task() -> None:
         scheduler.add_task(task)
 
     assert scheduler.run_next() is None
+
+
+@pytest.mark.parametrize(
+    "strategy, expected_order",
+    [
+        (FifoStrategy(), ["A", "B", "C"]),
+        (PriorityStrategy(), ["B", "C", "A"]),
+        (SJFStrategy(), ["C", "A", "B"]),
+    ]
+)
+def test_execution_order(strategy, expected_order):
+    executed = []
+    scheduler = TaskScheduler(strategy)
+
+    scheduler.add_task(Task("A", 5, 1, lambda: executed.append("A")))
+    scheduler.add_task(Task("B", 10, 3, lambda: executed.append("B")))
+    scheduler.add_task(Task("C", 2, 2, lambda: executed.append("C")))
+
+    for _ in range(3):
+        scheduler.run_next()
+
+    assert executed == expected_order
+    assert scheduler.run_next() is None
+
+
+def test_run_all_mixed_results() -> None:
+    scheduler = TaskScheduler(FifoStrategy())
+
+    def failing_function():
+        raise ValueError("Task failed")
+
+    task1 = Task("A", 5, 1, lambda: None)
+    task2 = Task("B", 5, 1, failing_function)
+    task3 = Task("C", 5, 1, lambda: None)
+
+    scheduler.add_task(task1)
+    scheduler.add_task(task2)
+    scheduler.add_task(task3)
+
+    results = scheduler.run_all()
+
+    assert results == [task1, task2, task3]
+
+    assert task1.status == TaskStatus.COMPLETED
+    assert task2.status == TaskStatus.FAILED
+    assert task3.status == TaskStatus.COMPLETED
+
+    assert scheduler.run_next() is None
+
+def test_run_all_empty() -> None:
+    scheduler = TaskScheduler(FifoStrategy())
+
+    assert scheduler.run_all() == []

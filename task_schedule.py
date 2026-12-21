@@ -36,3 +36,14 @@ class TaskScheduler:
         else:
             task.complete()
         return task
+
+    def run_all(self) -> list[Task]:
+        executed_tasks: list[Task] = []
+        while True:
+            task = self.run_next()
+            if task is None:
+                break
+            executed_tasks.append(task)
+        return executed_tasks
+
+

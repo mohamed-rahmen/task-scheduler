@@ -3,28 +3,32 @@ from scheduling_strategy import SchedulingStrategy
 from exceptions import DuplicateTaskError, InvalidTaskStateError
 from task_status import TaskStatus
 from worker import Worker
-
+from threading import Lock
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 class TaskScheduler:
     def __init__(self, strategy: SchedulingStrategy, worker: Worker) -> None:
         self._strategy = strategy
         self._worker = worker
         self._tasks: list[Task] = []
+        self._lock = Lock()
 
     def add_task(self, task: Task) -> None:
-        if task.status != TaskStatus.PENDING:
-            raise InvalidTaskStateError
-        for _task in self._tasks:
-            if _task.task_id == task.task_id:
-                raise DuplicateTaskError
-        self._tasks.append(task)
+        with self._lock:
+            if task.status != TaskStatus.PENDING:
+                raise InvalidTaskStateError
+            for existing_task in self._tasks:
+                if existing_task.task_id == task.task_id:
+                    raise DuplicateTaskError
+            self._tasks.append(task)
 
     def _take_next_task(self) -> Task | None:
-        task = self._strategy.select_task(self._tasks)
-        if task is None:
-            return None
-        self._tasks.remove(task)
-        return task
+        with self._lock:
+            task = self._strategy.select_task(self._tasks)
+            if task is None:
+                return None
+            self._tasks.remove(task)
+            return task
 
     def run_next(self) -> Task | None:
         task = self._take_next_task()
@@ -40,4 +44,21 @@ class TaskScheduler:
             if task is None:
                 break
             executed_tasks.append(task)
+        return executed_tasks
+
+    def run_concurrent(self, num_workers: int) -> list[Task]:
+        if num_workers <= 0:
+            raise ValueError("Number of workers must be positive")
+
+        executed_tasks: list[Task] = []
+
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            futures = []
+
+            for _ in range(num_workers):
+                futures.append(executor.submit(self.run_all))
+
+            for future in as_completed(futures):
+                executed_tasks.extend(future.result())
+
         return executed_tasks

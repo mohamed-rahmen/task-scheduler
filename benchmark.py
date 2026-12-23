@@ -7,6 +7,7 @@ from statistics import median
 from task_status import TaskStatus
 from collections.abc import Callable
 
+
 def io_work() -> None:
     sleep(0.2)
 
@@ -18,13 +19,18 @@ def cpu_work() -> None:
         total += i * i
 
 
-def benchmark(num_workers: int,function: Callable[[], None]) -> float:
+ExecutionMethod = Callable[[TaskScheduler, int], list[Task]]
+
+
+def benchmark(
+        num_workers: int,
+        function: Callable[[], None], execution_method: ExecutionMethod = TaskScheduler.run_concurrent) -> float:
     scheduler = TaskScheduler(FifoStrategy(), Worker())
     for i in range(16):
         task = Task(str(i), 0.2, 1, function)
         scheduler.add_task(task)
     start = perf_counter()
-    results = scheduler.run_concurrent(num_workers)
+    results = execution_method(scheduler, num_workers)
     duration = perf_counter() - start
     if len(results) != 16:
         raise RuntimeError("Missing tasks")
@@ -33,22 +39,44 @@ def benchmark(num_workers: int,function: Callable[[], None]) -> float:
     return duration
 
 
-def benchmark_median(num_workers: int,function:Callable[[],None], repeats: int = 5) -> float:
+def benchmark_median(num_workers: int, function: Callable[[], None],
+                     execution_method: ExecutionMethod = TaskScheduler.run_concurrent,
+                     repeats: int = 5
+                     ) -> float:
     durations = []
-
     for _ in range(repeats):
-        durations.append(benchmark(num_workers,function))
-
+        durations.append(
+            benchmark(num_workers, function, execution_method)
+        )
     return median(durations)
 
 
 if __name__ == "__main__":
-    for workers in [1, 2, 4, 8]:
-        duration = benchmark_median(workers,cpu_work)
-        if workers == 1:
-            baseline = duration
-        speedup = baseline / duration
-        efficiency = (speedup / workers) * 100
-        throughput = 16 / duration
-        print("Workers: " + str(workers) + " | " + "Time: " + str(duration) + " | " + "SpeedUp: " + str(speedup)
-              + " | " + "Efficiency: " + str(efficiency) + " | " + "Throughput: " + str(throughput))
+    workloads = {
+        "IO-bound": io_work,
+        "CPU-bound": cpu_work
+    }
+    methods = {
+        "Threads": TaskScheduler.run_concurrent,
+        "Processes": TaskScheduler.run_parallel
+    }
+    for workload_name, function in workloads.items():
+        print("\n" + workload_name)
+        baseline = benchmark_median(
+            1, function, TaskScheduler.run_concurrent
+        )
+        for method_name, method in methods.items():
+            print("\n" + method_name)
+            for workers in [1, 2, 4, 8]:
+                if method_name == "Threads" and workers == 1:
+                    duration = baseline
+                else:
+                    duration = benchmark_median(workers, function, method)
+                speedup = baseline / duration
+                efficiency = (speedup / workers) * 100
+                throughput = 16 / duration
+                print("Workers: " + str(workers) + " | "
+                      + "Time: " + str(duration) + " | "
+                      + "SpeedUp: " + str(speedup) + " | "
+                      + "Efficiency: " + str(efficiency) + " | "
+                      + "Throughput: " + str(throughput))

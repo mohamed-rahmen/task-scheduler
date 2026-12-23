@@ -5,6 +5,7 @@ from exceptions import InvalidTaskStateError
 from fifo_strategy import FifoStrategy
 from priority_strategy import PriorityStrategy
 from sjf_strategy import SJFStrategy
+from task_execution_result import TaskExecutionResult
 
 
 def test_initial_status() -> None:
@@ -114,6 +115,7 @@ def test_same_tasks(strategy, sample_tasks):
     strategy.select_task(sample_tasks)
     assert tasks == sample_tasks
 
+
 @pytest.mark.parametrize(
     "priority_a, duration_a, priority_b, duration_b",
     [
@@ -122,7 +124,7 @@ def test_same_tasks(strategy, sample_tasks):
     ]
 )
 def test_priority_selection(
-    priority_a, duration_a, priority_b, duration_b
+        priority_a, duration_a, priority_b, duration_b
 ) -> None:
     task1 = Task("A", duration_a, priority_a, lambda: None)
     task2 = Task("B", duration_b, priority_b, lambda: None)
@@ -142,6 +144,7 @@ def test_equal_tasks(strategy) -> None:
 
     assert strategy.select_task([task1, task2]) is task1
 
+
 def test_actual_duration(monkeypatch) -> None:
     times = iter([100.0, 105.0])
     monkeypatch.setattr(
@@ -154,6 +157,7 @@ def test_actual_duration(monkeypatch) -> None:
     task.complete()
     assert task.actual_duration == 5.0
 
+
 def test_failed_task_duration(monkeypatch) -> None:
     times = iter([100.0, 103.0])
     monkeypatch.setattr("task.perf_counter", lambda: next(times))
@@ -165,3 +169,61 @@ def test_failed_task_duration(monkeypatch) -> None:
 
     assert task.actual_duration == 3.0
     assert task.status == TaskStatus.FAILED
+
+
+@pytest.mark.parametrize(
+    "status",
+    [TaskStatus.COMPLETED, TaskStatus.FAILED]
+)
+def test_apply_execution_result(status: TaskStatus) -> None:
+    task = Task("A", 5, 1, lambda: None)
+    task.start()
+
+    result = TaskExecutionResult("A", status, 2.5)
+
+    task.apply_execution_result(result)
+
+    assert task.status == status
+    assert task.actual_duration == 2.5
+
+def test_apply_result_to_pending_task() -> None:
+    task = Task("A", 5, 1, lambda: None)
+    result = TaskExecutionResult("A", TaskStatus.COMPLETED, 2.5)
+
+    with pytest.raises(InvalidTaskStateError):
+        task.apply_execution_result(result)
+
+def test_apply_result_wrong_id() -> None:
+    task = Task("A", 5, 1, lambda: None)
+    task.start()
+
+    result = TaskExecutionResult("B", TaskStatus.COMPLETED, 2.5)
+
+    with pytest.raises(ValueError):
+        task.apply_execution_result(result)
+
+
+def test_apply_result_invalid_status() -> None:
+    task = Task("A", 5, 1, lambda: None)
+    task.start()
+
+    result = TaskExecutionResult("A", TaskStatus.RUNNING, 2.5)
+
+    with pytest.raises(InvalidTaskStateError):
+        task.apply_execution_result(result)
+
+
+def test_fail_execution() -> None:
+    task = Task("A", 5, 1, lambda: None)
+
+    task.start()
+    task.fail_execution()
+
+    assert task.status == TaskStatus.FAILED
+    assert task.actual_duration is None
+
+def test_fail_execution_pending_task() -> None:
+    task = Task("A", 5, 1, lambda: None)
+
+    with pytest.raises(InvalidTaskStateError):
+        task.fail_execution()

@@ -2,6 +2,7 @@ from collections.abc import Callable
 from task_status import TaskStatus
 from exceptions import InvalidTaskStateError
 from time import perf_counter
+from task_execution_result import TaskExecutionResult
 
 
 class Task:
@@ -32,7 +33,6 @@ class Task:
         self._actual_duration = perf_counter() - self._started_at
         self._status = TaskStatus.FAILED
 
-
     def complete(self) -> None:
         if self._status != TaskStatus.RUNNING:
             raise InvalidTaskStateError("Only running tasks can be completed.")
@@ -40,8 +40,37 @@ class Task:
         self._actual_duration = perf_counter() - self._started_at
         self._status = TaskStatus.COMPLETED
 
-
-
     @property
     def actual_duration(self) -> float | None:
         return self._actual_duration
+
+    def apply_execution_result(
+            self, result: TaskExecutionResult
+    ) -> None:
+        if self._status != TaskStatus.RUNNING:
+            raise InvalidTaskStateError(
+                "Task must be running"
+            )
+
+        if result.task_id != self.task_id:
+            raise ValueError("Task ID mismatch")
+
+        if result.status not in (
+                TaskStatus.COMPLETED,
+                TaskStatus.FAILED
+        ):
+            raise InvalidTaskStateError(
+                "Invalid execution result"
+            )
+
+        self._actual_duration = result.actual_duration
+        self._status = result.status
+
+    def fail_execution(self) -> None:
+        if self._status != TaskStatus.RUNNING:
+            raise InvalidTaskStateError(
+                "Task must be running"
+            )
+
+        self._actual_duration = None
+        self._status = TaskStatus.FAILED

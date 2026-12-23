@@ -9,6 +9,12 @@ from exceptions import DuplicateTaskError, InvalidTaskStateError
 from worker import Worker
 from threading import Lock
 from threading import Barrier
+from multiprocessing import Manager
+from functools import partial
+import os
+from concurrent.futures.process import BrokenProcessPool
+from concurrent.futures import ProcessPoolExecutor
+
 def test_run_next_success() -> None:
     executed = []
 
@@ -199,3 +205,128 @@ def test_concurrent_mixed_results() -> None:
     assert task2.status == TaskStatus.FAILED
     assert task3.status == TaskStatus.COMPLETED
     assert scheduler.run_next() is None
+
+def parallel_work() -> None:
+    pass
+
+def test_parallel_execution() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+    tasks = []
+
+    for i in range(6):
+        task = Task(str(i), 1, 1, parallel_work)
+        tasks.append(task)
+        scheduler.add_task(task)
+
+    results = scheduler.run_parallel(2)
+
+    assert len(results) == 6
+    assert sorted(t.task_id for t in results) == [
+        "0", "1", "2", "3", "4", "5"
+    ]
+
+    for task in tasks:
+        assert task.status == TaskStatus.COMPLETED
+        assert task.actual_duration is not None
+
+    assert scheduler.run_next() is None
+
+def parallel_failing_work() -> None:
+    raise ValueError("Task failed")
+
+def test_parallel_mixed_results() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+
+    task1 = Task("A", 1, 1, parallel_work)
+    task2 = Task("B", 1, 1, parallel_failing_work)
+    task3 = Task("C", 1, 1, parallel_work)
+
+    scheduler.add_task(task1)
+    scheduler.add_task(task2)
+    scheduler.add_task(task3)
+
+    results = scheduler.run_parallel(2)
+
+    assert len(results) == 3
+    assert task1.status == TaskStatus.COMPLETED
+    assert task2.status == TaskStatus.FAILED
+    assert task3.status == TaskStatus.COMPLETED
+
+    assert all(t.actual_duration is not None for t in results)
+    assert scheduler.run_next() is None
+
+def wait_at_barrier(barrier) -> None:
+    barrier.wait(timeout=10)
+
+
+def test_parallel_barrier() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+
+    with Manager() as manager:
+        barrier = manager.Barrier(2)
+
+        work = partial(wait_at_barrier, barrier)
+
+        task1 = Task("A", 1, 1, work)
+        task2 = Task("B", 1, 1, work)
+
+        scheduler.add_task(task1)
+        scheduler.add_task(task2)
+
+        results = scheduler.run_parallel(2)
+
+        assert len(results) == 2
+        assert task1.status == TaskStatus.COMPLETED
+        assert task2.status == TaskStatus.COMPLETED
+
+def test_parallel_serialization_failure() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+    task1 = Task("A", 5, 1, lambda: None)
+    task2 = Task("B", 5, 1, parallel_work)
+    scheduler.add_task(task1)
+    scheduler.add_task(task2)
+    results = scheduler.run_parallel(1)
+    assert len(results) == 2
+    assert task1.status == TaskStatus.FAILED
+    assert task1.actual_duration is None
+    assert task2.status == TaskStatus.COMPLETED
+
+def crash_process() -> None:
+    os._exit(1)
+
+def test_broken_process_pool() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+
+    task1 = Task("A", 5, 1, crash_process)
+    task2 = Task("B", 5, 1, parallel_work)
+
+    scheduler.add_task(task1)
+    scheduler.add_task(task2)
+
+    with pytest.raises(BrokenProcessPool):
+        scheduler.run_parallel(1)
+
+    assert task1.status == TaskStatus.FAILED
+    assert task1.actual_duration is None
+    assert task2.status == TaskStatus.PENDING
+
+def test_parallel_submit_failure(monkeypatch) -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+
+    task = Task("A", 5, 1, parallel_work)
+    scheduler.add_task(task)
+
+    def broken_submit(*args, **kwargs):
+        raise BrokenProcessPool("Submission failed")
+
+    monkeypatch.setattr(
+        ProcessPoolExecutor,
+        "submit",
+        broken_submit
+    )
+
+    with pytest.raises(BrokenProcessPool):
+        scheduler.run_parallel(1)
+
+    assert task.status == TaskStatus.FAILED
+    assert task.actual_duration is None

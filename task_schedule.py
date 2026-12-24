@@ -120,3 +120,9 @@ class TaskScheduler:
                         task.fail_execution()
                 raise
         return executed_tasks
+
+    @property
+    def pending_count(self) -> int:
+        with self._lock:
+            return len(self._tasks)
+

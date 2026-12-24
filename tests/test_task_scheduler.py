@@ -330,3 +330,16 @@ def test_parallel_submit_failure(monkeypatch) -> None:
 
     assert task.status == TaskStatus.FAILED
     assert task.actual_duration is None
+
+def test_pending_count() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+    assert scheduler.pending_count == 0
+    scheduler.add_task(Task("A", 5, 1, lambda: None))
+    scheduler.add_task(Task("B", 5, 1, lambda: None))
+    assert scheduler.pending_count == 2
+    scheduler.run_next()
+    assert scheduler.pending_count == 1
+
+    scheduler.run_all()
+
+    assert scheduler.pending_count == 0

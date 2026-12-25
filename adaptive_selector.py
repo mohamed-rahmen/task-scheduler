@@ -1,15 +1,21 @@
 from benchmark_result import BenchmarkResult
+from exceptions import NoMatchingBenchmarkResultsError
 
 
 def _matching_results(results: list[BenchmarkResult], workload: str, num_tasks: int) -> list[BenchmarkResult]:
-    matching = []
+    available = []
     for result in results:
-        if (result.workload == workload
-                and result.num_tasks == num_tasks
-                and result.num_workers <= num_tasks):
+        if (result.workload == workload and result.num_workers <= num_tasks):
+            available.append(result)
+    if not available:
+        raise NoMatchingBenchmarkResultsError(
+            "No matching benchmark results")
+    available_counts = {result.num_tasks for result in available}
+    closest = min(available_counts, key=lambda count: (abs(count - num_tasks), count))
+    matching = []
+    for result in available:
+        if result.num_tasks == closest:
             matching.append(result)
-    if not matching:
-        raise ValueError("No matching benchmark results")
     return matching
 
 

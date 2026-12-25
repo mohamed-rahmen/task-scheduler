@@ -49,3 +49,37 @@ def test_custom_tolerance() -> None:
 
     assert select_balanced(results, "CPU-bound", 32, 0.05) is result2
     assert select_balanced(results, "CPU-bound", 32, 0.10) is result1
+
+def test_nearest_task_count() -> None:
+
+    result1 = BenchmarkResult("CPU-bound", 4, "Threads", 2, 2.0, 1.0)
+    result2 = BenchmarkResult("CPU-bound", 16, "Processes", 4, 8.0, 2.0)
+    result3 = BenchmarkResult("CPU-bound", 32, "Processes", 4, 16.0, 4.0)
+    results = [result1, result2, result3]
+    assert select_balanced(results, "CPU-bound", 15) is result2
+
+def test_nearest_worker_limit() -> None:
+
+    result1 = BenchmarkResult("CPU-bound", 4, "Threads", 2, 2.0, 1.0)
+    result2 = BenchmarkResult("CPU-bound", 4, "Processes", 4, 2.0, 0.5)
+    results = [result1, result2]
+    assert select_balanced(results, "CPU-bound", 3) is result1
+
+
+def test_equal_workers_choose_faster() -> None:
+
+    result1 = BenchmarkResult("CPU-bound", 16, "Threads", 4, 8.0, 2.08)
+    result2 = BenchmarkResult("CPU-bound", 16, "Processes", 4, 8.0, 2.0)
+
+    results = [result1, result2]
+
+    assert select_balanced(results, "CPU-bound", 15) is result2
+
+def test_nearest_equal_distance() -> None:
+
+    result1 = BenchmarkResult("CPU-bound", 4, "Threads", 2, 2.0, 1.0)
+    result2 = BenchmarkResult("CPU-bound", 16, "Processes", 4, 8.0, 2.0)
+
+    results = [result1, result2]
+
+    assert select_balanced(results, "CPU-bound", 10) is result1

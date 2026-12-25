@@ -1,21 +1,50 @@
 from task_schedule import TaskScheduler
 from task import Task
 from benchmark_result import BenchmarkResult
-from adaptive_selector import select_balanced
+from execution_plan import ExecutionPlan
+from execution_planner import build_execution_plan
+from typing import Callable
+from calibration_service import build_calibrated_plan
 
-
-def run_adaptive(scheduler: TaskScheduler, results: list[BenchmarkResult], workload: str, tolerance: float = 0.05
-                 ) -> tuple[BenchmarkResult, list[Task]]:
-    num_tasks = scheduler.pending_count
-    if num_tasks == 0:
-        raise ValueError("No pending tasks")
-    selected = select_balanced(
-        results, workload, num_tasks, tolerance
+def run_adaptive(
+        scheduler: TaskScheduler,
+        results: list[BenchmarkResult],
+        workload: str,
+        tolerance: float = 0.05,
+        allow_fallback: bool = False
+) -> tuple[ExecutionPlan, list[Task]]:
+    plan = build_execution_plan(
+        results, workload, scheduler.pending_count,
+        tolerance, allow_fallback
     )
-    if selected.execution_method == "Threads":
-        executed = scheduler.run_concurrent(selected.num_workers)
-    elif selected.execution_method == "Processes":
-        executed = scheduler.run_parallel(selected.num_workers)
+
+    executed = execute_plan(scheduler, plan)
+
+    return plan, executed
+
+
+def execute_plan(scheduler: TaskScheduler, plan: ExecutionPlan) -> list[Task]:
+    if plan.execution_method == "Threads":
+        return scheduler.run_concurrent(plan.num_workers)
+    elif plan.execution_method == "Processes":
+        return scheduler.run_parallel(plan.num_workers)
     else:
         raise ValueError("Unknown execution method")
-    return selected, executed
+
+def run_calibrated_adaptive(
+        scheduler: TaskScheduler,
+        results: list[BenchmarkResult],
+        workload: str,
+        function: Callable[[], None],
+        tolerance: float = 0.05,
+        repeats: int = 5
+) -> tuple[ExecutionPlan, list[Task], list[BenchmarkResult]]:
+
+    plan, new_results = build_calibrated_plan(
+        results, workload, scheduler.pending_count,
+        function, tolerance, repeats
+    )
+
+    executed = execute_plan(scheduler, plan)
+
+    return plan, executed, new_results

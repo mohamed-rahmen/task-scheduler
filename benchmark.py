@@ -23,7 +23,6 @@ def cpu_work() -> None:
 
 ExecutionMethod = Callable[[TaskScheduler, int], list[Task]]
 
-
 def benchmark(num_workers: int, function: Callable[[], None],
               execution_method: ExecutionMethod = TaskScheduler.run_concurrent,
               num_tasks: int = 16

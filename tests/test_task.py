@@ -6,7 +6,7 @@ from fifo_strategy import FifoStrategy
 from priority_strategy import PriorityStrategy
 from sjf_strategy import SJFStrategy
 from task_execution_result import TaskExecutionResult
-
+from workload_type import WorkloadType
 
 def test_initial_status() -> None:
     task = Task("task1", 10, 3, lambda: None)
@@ -227,3 +227,17 @@ def test_fail_execution_pending_task() -> None:
 
     with pytest.raises(InvalidTaskStateError):
         task.fail_execution()
+
+def test_default_workload_type() -> None:
+    task = Task("A", 5, 1, lambda: None)
+
+    assert task.workload_type == WorkloadType.UNKNOWN
+
+@pytest.mark.parametrize(
+    "workload_type",
+    [WorkloadType.CPU_BOUND, WorkloadType.IO_BOUND]
+)
+def test_task_workload_type(workload_type: WorkloadType) -> None:
+    task = Task("A", 5, 1, lambda: None, workload_type)
+
+    assert task.workload_type == workload_type

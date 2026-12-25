@@ -73,7 +73,8 @@ class TaskScheduler:
             task.task_id,
             task.estimated_duration,
             task.priority,
-            task.function
+            task.function,
+            task.workload_type
         )
         task.start()
         try:

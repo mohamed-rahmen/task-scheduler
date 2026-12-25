@@ -3,11 +3,12 @@ from task_status import TaskStatus
 from exceptions import InvalidTaskStateError
 from time import perf_counter
 from task_execution_result import TaskExecutionResult
+from workload_type import WorkloadType
 
 
 class Task:
     def __init__(self, task_id: str, estimated_duration: float, priority: int,
-                 function: Callable[[], None]) -> None:
+                 function: Callable[[], None], workload_type: WorkloadType = WorkloadType.UNKNOWN) -> None:
         self._status = TaskStatus.PENDING
         self.task_id = task_id
         self.estimated_duration = estimated_duration
@@ -15,10 +16,15 @@ class Task:
         self.function = function
         self._started_at: float | None = None
         self._actual_duration: float | None = None
+        self._workload_type = workload_type
 
     @property
     def status(self) -> TaskStatus:
         return self._status
+
+    @property
+    def workload_type(self) -> WorkloadType:
+        return self._workload_type
 
     def start(self) -> None:
         if self._status != TaskStatus.PENDING:

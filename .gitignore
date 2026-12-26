@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 *.pyc
 benchmark_results.json
+duration_history.json

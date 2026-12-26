@@ -11,6 +11,7 @@ from mixed_execution_planner import build_mixed_execution_plans
 from adaptive_executor import execute_plan
 from typing import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from workload_classifier import WorkloadClassifier
 
 
 def _build_schedulers(
@@ -41,9 +42,9 @@ def run_mixed_adaptive(
         strategy: SchedulingStrategy,
         worker: Worker,
         tolerance: float = 0.05,
-        allow_fallback: bool = False
+        allow_fallback: bool = False, classifier: WorkloadClassifier | None = None
 ) -> tuple[dict[WorkloadType, ExecutionPlan], list[Task]]:
-    groups = group_tasks_by_workload(tasks)
+    groups = group_tasks_by_workload(tasks, classifier)
     schedulers = _build_schedulers(
         groups, lambda: strategy, lambda: worker
     )
@@ -64,12 +65,12 @@ def run_mixed_concurrent(
         worker_factory: Callable[[], Worker],
         tolerance: float = 0.05,
         allow_fallback: bool = False,
-        max_concurrent_groups: int = 2
+        max_concurrent_groups: int = 2, classifier: WorkloadClassifier | None = None
 ) -> tuple[dict[WorkloadType, ExecutionPlan], list[Task]]:
     if max_concurrent_groups <= 0:
         raise ValueError("Number of concurrent groups must be positive")
 
-    groups = group_tasks_by_workload(tasks)
+    groups = group_tasks_by_workload(tasks, classifier)
 
     schedulers = _build_schedulers(
         groups, strategy_factory, worker_factory

@@ -74,7 +74,8 @@ class TaskScheduler:
             task.estimated_duration,
             task.priority,
             task.function,
-            task.workload_type
+            task.workload_type,
+            task.operation_key
         )
         task.start()
         try:
@@ -126,4 +127,3 @@ class TaskScheduler:
     def pending_count(self) -> int:
         with self._lock:
             return len(self._tasks)
-

@@ -10,6 +10,11 @@ from exceptions import DuplicateTaskError, NoMatchingBenchmarkResultsError
 from mixed_executor import run_mixed_concurrent
 from threading import Barrier
 import mixed_executor
+from workload_classifier import WorkloadClassifier
+
+
+def mixed_io_work() -> None:
+    pass
 
 
 def mixed_work() -> None:
@@ -127,3 +132,36 @@ def test_invalid_max_concurrent_groups(max_groups: int) -> None:
             [], [], FifoStrategy, Worker,
             max_concurrent_groups=max_groups
         )
+
+
+def test_mixed_execution_with_classifier() -> None:
+    classifier = WorkloadClassifier()
+
+    classifier.register(mixed_work, WorkloadType.CPU_BOUND)
+    classifier.register(mixed_io_work, WorkloadType.IO_BOUND)
+
+    tasks = [
+        Task("A", 5, 1, mixed_work),
+        Task("B", 5, 1, mixed_io_work)
+    ]
+
+    results = [
+        BenchmarkResult("CPU-bound", 1, "Processes", 1, 5.0, 5.0),
+        BenchmarkResult("IO-bound", 1, "Threads", 1, 5.0, 5.0)
+    ]
+
+    plans, executed = run_mixed_concurrent(
+        tasks, results, FifoStrategy, Worker,
+        classifier=classifier
+    )
+
+    assert plans[WorkloadType.CPU_BOUND].execution_method == "Processes"
+    assert plans[WorkloadType.IO_BOUND].execution_method == "Threads"
+
+    assert WorkloadType.UNKNOWN not in plans
+
+    assert len(executed) == 2
+    assert all(
+        task.status == TaskStatus.COMPLETED
+        for task in tasks
+    )

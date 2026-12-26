@@ -7,34 +7,50 @@ from workload_type import WorkloadType
 from fifo_strategy import FifoStrategy
 from worker import Worker
 from mixed_executor import run_mixed_concurrent
+from workload_classifier import WorkloadClassifier
 
 
-def create_mixed_tasks(num_tasks: int) -> list[Task]:
+def create_mixed_tasks(
+        num_tasks: int,
+        declare_workload: bool = True
+) -> list[Task]:
     tasks: list[Task] = []
+    cpu_type = (
+        WorkloadType.CPU_BOUND if declare_workload
+        else WorkloadType.UNKNOWN
+    )
+    io_type = (
+        WorkloadType.IO_BOUND if declare_workload
+        else WorkloadType.UNKNOWN
+    )
     for i in range(num_tasks):
         tasks.append(
-            Task("CPU-" + str(i), 0.2, 1, cpu_work,
-                 WorkloadType.CPU_BOUND)
+            Task("CPU-" + str(i), 0.2, 1, cpu_work, cpu_type)
         )
         tasks.append(
-            Task("IO-" + str(i), 0.2, 1, io_work,
-                 WorkloadType.IO_BOUND)
+            Task("IO-" + str(i), 0.2, 1, io_work, io_type)
         )
     return tasks
 
 
 if __name__ == "__main__":
+
     results = load_benchmark_results("benchmark_results.json")
-    tasks = create_mixed_tasks(16)
+    classifier = WorkloadClassifier()
+    classifier.register(cpu_work, WorkloadType.CPU_BOUND)
+    classifier.register(io_work, WorkloadType.IO_BOUND)
+    tasks = create_mixed_tasks(16, declare_workload=False)
     start = perf_counter()
     plans, executed = run_mixed_concurrent(
-        tasks, results, FifoStrategy, Worker
+        tasks, results, FifoStrategy, Worker,
+        classifier=classifier
     )
     duration = perf_counter() - start
     for workload_type, plan in plans.items():
         print("Workload: " + workload_type.value
               + " | Method: " + plan.execution_method
               + " | Workers: " + str(plan.num_workers))
+
     print("Total time: " + str(duration))
     print("Executed tasks: " + str(len(executed)))
     print("Completed tasks: " + str(

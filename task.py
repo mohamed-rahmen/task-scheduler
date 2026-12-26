@@ -8,7 +8,8 @@ from workload_type import WorkloadType
 
 class Task:
     def __init__(self, task_id: str, estimated_duration: float, priority: int,
-                 function: Callable[[], None], workload_type: WorkloadType = WorkloadType.UNKNOWN) -> None:
+                 function: Callable[[], None], workload_type: WorkloadType = WorkloadType.UNKNOWN,
+                 operation_key: str | None = None) -> None:
         self._status = TaskStatus.PENDING
         self.task_id = task_id
         self.estimated_duration = estimated_duration
@@ -17,6 +18,7 @@ class Task:
         self._started_at: float | None = None
         self._actual_duration: float | None = None
         self._workload_type = workload_type
+        self.operation_key = operation_key
 
     @property
     def status(self) -> TaskStatus:

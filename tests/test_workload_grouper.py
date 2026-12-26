@@ -1,7 +1,7 @@
 from task import Task
 from workload_type import WorkloadType
 from workload_grouper import group_tasks_by_workload
-
+from workload_classifier import WorkloadClassifier
 
 def test_group_tasks_by_workload() -> None:
     a = Task("A", 5, 1, lambda: None, WorkloadType.CPU_BOUND)
@@ -32,3 +32,19 @@ def test_group_preserves_original_tasks() -> None:
 
     assert tasks == [task]
     assert groups[WorkloadType.UNKNOWN][0] is task
+
+def test_group_with_classifier() -> None:
+
+    def work() -> None:
+        pass
+
+    classifier = WorkloadClassifier()
+    classifier.register(work, WorkloadType.CPU_BOUND)
+
+    task = Task("A", 5, 1, work)
+
+    groups = group_tasks_by_workload([task], classifier)
+
+    assert groups[WorkloadType.CPU_BOUND] == [task]
+    assert groups[WorkloadType.UNKNOWN] == []
+    assert task.workload_type == WorkloadType.UNKNOWN

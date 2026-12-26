@@ -241,3 +241,16 @@ def test_task_workload_type(workload_type: WorkloadType) -> None:
     task = Task("A", 5, 1, lambda: None, workload_type)
 
     assert task.workload_type == workload_type
+
+@pytest.mark.parametrize(
+    "operation_key",
+    [None, "resize_image"]
+)
+def test_task_operation_key(operation_key: str | None) -> None:
+
+    task = Task(
+        "A", 5, 1, lambda: None,
+        operation_key=operation_key
+    )
+
+    assert task.operation_key == operation_key

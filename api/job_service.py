@@ -4,7 +4,7 @@ from threading import Lock
 from time import perf_counter
 import shutil
 from api.job import Job
-from api.job_store import JobStore
+from api.job_repository import JobRepository
 from benchmark_result import BenchmarkResult
 from batched_executor import run_batched_adaptive
 from image_task_factory import create_image_tasks
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 class JobService:
 
-    def __init__(self, store: JobStore):
+    def __init__(self, store: JobRepository):
         self._store = store
         self._execution_lock = Lock()
 

@@ -13,7 +13,8 @@ from image_task_factory import find_image_sources
 from benchmark_storage import load_benchmark_results
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
-
+import os
+from api.repository_factory import create_job_repository
 from api.job import JobStatus
 from api.result_service import create_result_archive
 
@@ -21,7 +22,9 @@ app = FastAPI(
     title="TaskFlow API",
     version="0.1.0"
 )
-job_store = JobStore()
+job_store = create_job_repository(
+    os.getenv("TASKFLOW_JOB_STORE", "memory")
+)
 job_service = JobService(job_store)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

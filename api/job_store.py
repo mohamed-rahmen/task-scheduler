@@ -3,6 +3,7 @@ from uuid import uuid4
 from dataclasses import replace
 from api.job import JobStatus
 from api.job import Job
+from math import isfinite
 
 
 class JobStore:
@@ -71,7 +72,8 @@ class JobStore:
                 if failed_images == 0
                 else JobStatus.FAILED
             )
-
+            if not isfinite(duration) or duration < 0:
+                raise ValueError("Invalid duration")
             updated_job = replace(
                 job,
                 status=status,
@@ -106,7 +108,10 @@ class JobStore:
 
             if completed_images + failed_images > job.total_images:
                 raise ValueError("Image count mismatch")
-
+            
+            if duration is not None:
+                if not isfinite(duration) or duration < 0:
+                    raise ValueError("Invalid duration")
             updated_job = replace(
                 job,
                 status=JobStatus.FAILED,

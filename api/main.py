@@ -17,17 +17,90 @@ import os
 from api.repository_factory import create_job_repository
 from api.job import JobStatus
 from api.result_service import create_result_archive
+from api.postgres_job_queue import PostgresJobQueue
 
 app = FastAPI(
     title="TaskFlow API",
     version="0.1.0"
 )
-job_store = create_job_repository(
-    os.getenv("TASKFLOW_JOB_STORE", "memory")
+STORAGE_BACKEND = os.getenv(
+    "TASKFLOW_JOB_STORE", "memory"
 )
+
+EXECUTION_MODE = os.getenv(
+    "TASKFLOW_EXECUTION_MODE", "background"
+)
+
+if EXECUTION_MODE not in ("background", "queue"):
+    raise ValueError("Unsupported execution mode")
+
+if EXECUTION_MODE == "queue" and STORAGE_BACKEND != "postgres":
+    raise ValueError("Queue mode requires PostgreSQL")
+
+job_store = create_job_repository(STORAGE_BACKEND)
+
 job_service = JobService(job_store)
 
+job_queue = (
+    PostgresJobQueue()
+    if EXECUTION_MODE == "queue"
+    else None
+)
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _submit_image_job(
+        sources: list[Path],
+        background_tasks: BackgroundTasks,
+        input_dir: Path | None = None
+) -> Job:
+    if job_queue is not None:
+        source_paths = [
+            path.relative_to(PROJECT_ROOT).as_posix()
+            for path in sources
+        ]
+
+        cleanup_dir = (
+            input_dir.relative_to(PROJECT_ROOT).as_posix()
+            if input_dir is not None
+            else None
+        )
+
+        return job_queue.enqueue(source_paths, cleanup_dir)
+
+    benchmark_path = PROJECT_ROOT / "image_benchmark_results.json"
+
+    results = (
+        load_benchmark_results(benchmark_path)
+        if benchmark_path.exists()
+        else []
+    )
+
+    job = job_store.create(len(sources))
+
+    output_dir = PROJECT_ROOT / "image_data" / "output" / job.job_id
+
+    if input_dir is None:
+        background_tasks.add_task(
+            job_service.execute,
+            job.job_id,
+            sources,
+            output_dir,
+            results
+        )
+
+    else:
+        background_tasks.add_task(
+            job_service.execute_uploaded,
+            job.job_id,
+            sources,
+            input_dir,
+            output_dir,
+            results
+        )
+
+    return job
 
 
 @app.get("/health")
@@ -84,27 +157,7 @@ def create_demo_job(background_tasks: BackgroundTasks) -> Job:
             detail="No images found"
         )
 
-    benchmark_path = PROJECT_ROOT / "image_benchmark_results.json"
-
-    results = (
-        load_benchmark_results(benchmark_path)
-        if benchmark_path.exists()
-        else []
-    )
-
-    job = job_store.create(len(sources))
-
-    output_dir = PROJECT_ROOT / "image_data" / "output" / job.job_id
-
-    background_tasks.add_task(
-        job_service.execute,
-        job.job_id,
-        sources,
-        output_dir,
-        results
-    )
-
-    return job
+    return _submit_image_job(sources, background_tasks)
 
 
 @app.post("/jobs/images", status_code=202)
@@ -112,14 +165,6 @@ def create_image_job(
         background_tasks: BackgroundTasks,
         files: list[UploadFile] = File(...)
 ) -> Job:
-    benchmark_path = PROJECT_ROOT / "image_benchmark_results.json"
-
-    results = (
-        load_benchmark_results(benchmark_path)
-        if benchmark_path.exists()
-        else []
-    )
-
     input_dir = (
             PROJECT_ROOT / "image_data" / "uploads" / uuid4().hex
     )
@@ -133,20 +178,11 @@ def create_image_job(
             detail="Invalid images or upload limits exceeded"
         ) from error
 
-    job = job_store.create(len(sources))
-
-    output_dir = PROJECT_ROOT / "image_data" / "output" / job.job_id
-
-    background_tasks.add_task(
-        job_service.execute_uploaded,
-        job.job_id,
+    return _submit_image_job(
         sources,
-        input_dir,
-        output_dir,
-        results
+        background_tasks,
+        input_dir
     )
-
-    return job
 
 
 @app.get("/jobs/{job_id}/download")
@@ -168,7 +204,10 @@ def download_job(job_id: str):
     output_dir = (
             PROJECT_ROOT / "image_data" / "output" / job.job_id
     )
+    result_token = job_store.get_result_token(job_id)
 
+    if result_token is not None:
+        output_dir = output_dir / result_token
     try:
         archive_path = create_result_archive(
             output_dir,

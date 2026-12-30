@@ -108,7 +108,7 @@ class JobStore:
 
             if completed_images + failed_images > job.total_images:
                 raise ValueError("Image count mismatch")
-            
+
             if duration is not None:
                 if not isfinite(duration) or duration < 0:
                     raise ValueError("Invalid duration")
@@ -128,3 +128,6 @@ class JobStore:
     def list_jobs(self) -> list[Job]:
         with self._lock:
             return list(self._jobs.values())
+
+    def get_result_token(self, job_id: str) -> str | None:
+        return None

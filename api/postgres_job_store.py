@@ -213,3 +213,19 @@ class PostgresJobStore:
                     duration,
                     error
                 )
+
+    def get_result_token(self, job_id: str) -> str | None:
+        with self._connection_factory() as connection:
+            row = connection.execute(
+                """
+                SELECT result_token
+                FROM job_requests
+                WHERE job_id = %s
+                """,
+                (job_id,)
+            ).fetchone()
+
+            if row is None:
+                return None
+
+            return row[0]

@@ -29,3 +29,33 @@ CREATE TABLE IF NOT EXISTS jobs (
         OR (completed_images = total_images AND failed_images = 0)
     )
 );
+
+CREATE TABLE IF NOT EXISTS job_requests (
+    job_id TEXT PRIMARY KEY
+        REFERENCES jobs(job_id) ON DELETE CASCADE,
+
+    source_paths JSONB NOT NULL
+        CHECK (jsonb_typeof(source_paths) = 'array')
+        CHECK (jsonb_array_length(source_paths) > 0),
+
+    cleanup_input_dir TEXT,
+
+    enqueued_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    claimed_by TEXT,
+
+    claimed_at TIMESTAMPTZ,
+
+    CHECK (
+        (claimed_by IS NULL) = (claimed_at IS NULL)
+    )
+);
+
+ALTER TABLE job_requests
+    ADD COLUMN IF NOT EXISTS attempt_count INTEGER
+        NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    ADD COLUMN IF NOT EXISTS max_attempts INTEGER
+        NOT NULL DEFAULT 3 CHECK (max_attempts > 0),
+    ADD COLUMN IF NOT EXISTS claim_token TEXT,
+    ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS result_token TEXT;

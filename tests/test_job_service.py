@@ -71,3 +71,28 @@ def test_execute_job_partial_failure(tmp_path, monkeypatch):
     assert result.completed_images == 1
     assert result.failed_images == 0
     assert result.error == "Job execution failed"
+
+
+def test_execute_claimed_job(tmp_path):
+    store = JobStore()
+    service = JobService(store)
+
+    source = tmp_path / "image.png"
+
+    Image.new("RGB", (100, 100)).save(source)
+
+    job = store.create(1)
+
+    store.start(job.job_id)
+
+    result = service.execute(
+        job.job_id,
+        [source],
+        tmp_path / "output",
+        [],
+        already_claimed=True
+    )
+
+    assert result.status == JobStatus.COMPLETED
+    assert result.completed_images == 1
+    assert result.failed_images == 0

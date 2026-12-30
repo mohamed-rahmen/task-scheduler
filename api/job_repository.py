@@ -34,3 +34,6 @@ class JobRepository(Protocol):
             duration: float | None = None
     ) -> Job:
         ...
+
+    def get_result_token(self, job_id: str) -> str | None:
+        ...

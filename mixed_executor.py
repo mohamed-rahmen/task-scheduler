@@ -12,6 +12,8 @@ from adaptive_executor import execute_plan
 from typing import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from workload_classifier import WorkloadClassifier
+from resource_limits import ResourceLimits
+from resource_budget import ResourceBudget
 
 
 def _build_schedulers(
@@ -42,14 +44,15 @@ def run_mixed_adaptive(
         strategy: SchedulingStrategy,
         worker: Worker,
         tolerance: float = 0.05,
-        allow_fallback: bool = False, classifier: WorkloadClassifier | None = None
+        allow_fallback: bool = False, classifier: WorkloadClassifier | None = None,
+        limits: ResourceLimits | None = None
 ) -> tuple[dict[WorkloadType, ExecutionPlan], list[Task]]:
     groups = group_tasks_by_workload(tasks, classifier)
     schedulers = _build_schedulers(
         groups, lambda: strategy, lambda: worker
     )
     plans = build_mixed_execution_plans(
-        groups, results, tolerance, allow_fallback
+        groups, results, tolerance, allow_fallback, limits=limits
     )
     executed: list[Task] = []
     for workload_type, plan in plans.items():
@@ -65,7 +68,8 @@ def run_mixed_concurrent(
         worker_factory: Callable[[], Worker],
         tolerance: float = 0.05,
         allow_fallback: bool = False,
-        max_concurrent_groups: int = 2, classifier: WorkloadClassifier | None = None
+        max_concurrent_groups: int = 2, classifier: WorkloadClassifier | None = None,
+        limits: ResourceLimits | None = None
 ) -> tuple[dict[WorkloadType, ExecutionPlan], list[Task]]:
     if max_concurrent_groups <= 0:
         raise ValueError("Number of concurrent groups must be positive")
@@ -77,9 +81,9 @@ def run_mixed_concurrent(
     )
 
     plans = build_mixed_execution_plans(
-        groups, results, tolerance, allow_fallback
+        groups, results, tolerance, allow_fallback, limits=limits
     )
-
+    budget = ResourceBudget(limits) if limits is not None else None
     executed: list[Task] = []
 
     with ThreadPoolExecutor(
@@ -90,7 +94,10 @@ def run_mixed_concurrent(
 
         for workload_type, plan in plans.items():
             future = executor.submit(
-                execute_plan, schedulers[workload_type], plan
+                _execute_with_limits,
+                schedulers[workload_type],
+                plan,
+                budget
             )
 
             futures.append(future)
@@ -99,3 +106,15 @@ def run_mixed_concurrent(
             executed.extend(future.result())
 
     return plans, executed
+
+
+def _execute_with_limits(
+        scheduler: TaskScheduler,
+        plan: ExecutionPlan,
+        budget: ResourceBudget | None
+) -> list[Task]:
+    if budget is None:
+        return execute_plan(scheduler, plan)
+
+    with budget.reserve(plan.execution_method, plan.num_workers):
+        return execute_plan(scheduler, plan)

@@ -7,6 +7,8 @@ from exceptions import (
     InsufficientBenchmarkDataError,
     NoMatchingBenchmarkResultsError
 )
+from resource_limits import ResourceLimits
+
 
 def build_calibrated_plan(
         results: list[BenchmarkResult],
@@ -14,12 +16,12 @@ def build_calibrated_plan(
         num_tasks: int,
         function: Callable[[], None],
         tolerance: float = 0.05,
-        repeats: int = 5
+        repeats: int = 5,
+        limits: ResourceLimits | None = None
 ) -> tuple[ExecutionPlan, list[BenchmarkResult]]:
-
     try:
         plan = build_execution_plan(
-            results, workload, num_tasks, tolerance
+            results, workload, num_tasks, tolerance, limits=limits
         )
         return plan, []
 
@@ -27,12 +29,12 @@ def build_calibrated_plan(
             NoMatchingBenchmarkResultsError):
 
         new_results = calibrate(
-            workload, function, num_tasks, repeats
+            workload, function, num_tasks, repeats,limits=limits
         )
 
         plan = build_execution_plan(
             results + new_results,
-            workload, num_tasks, tolerance
+            workload, num_tasks, tolerance, limits=limits
         )
 
         return plan, new_results

@@ -11,6 +11,9 @@ from mixed_executor import run_mixed_concurrent
 from threading import Barrier
 import mixed_executor
 from workload_classifier import WorkloadClassifier
+from resource_limits import ResourceLimits
+from resource_budget import ResourceBudget
+from threading import Lock
 
 
 def mixed_io_work() -> None:
@@ -165,3 +168,40 @@ def test_mixed_execution_with_classifier() -> None:
         task.status == TaskStatus.COMPLETED
         for task in tasks
     )
+
+
+def test_mixed_concurrent_shared_budget(monkeypatch) -> None:
+    tasks = [
+        Task("A", 1, 1, lambda: None, WorkloadType.CPU_BOUND),
+        Task("B", 1, 1, lambda: None, WorkloadType.CPU_BOUND),
+        Task("C", 1, 1, lambda: None, WorkloadType.IO_BOUND),
+        Task("D", 1, 1, lambda: None, WorkloadType.IO_BOUND)
+    ]
+
+    results = [
+        BenchmarkResult("CPU-bound", 2, "Threads", 2, 4.0, 2.0),
+        BenchmarkResult("IO-bound", 2, "Threads", 2, 4.0, 2.0)
+    ]
+
+    reservations = []
+    lock = Lock()
+    original_reserve = ResourceBudget.reserve
+
+    def tracked_reserve(self, execution_method, num_workers):
+        with lock:
+            reservations.append(self)
+
+        return original_reserve(self, execution_method, num_workers)
+
+    monkeypatch.setattr(ResourceBudget, "reserve", tracked_reserve)
+
+    plans, executed = run_mixed_concurrent(
+        tasks, results, FifoStrategy, Worker,
+        limits=ResourceLimits(1, 2)
+    )
+
+    assert len(executed) == 4
+    assert all(task.status == TaskStatus.COMPLETED for task in executed)
+
+    assert len(reservations) == 2
+    assert reservations[0] is reservations[1]

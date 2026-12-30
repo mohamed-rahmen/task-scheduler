@@ -11,6 +11,8 @@ from exceptions import InsufficientBenchmarkDataError
 from profile_match import ProfileMatch
 import calibration_service
 from adaptive_executor import run_calibrated_adaptive
+from resource_limits import ResourceLimits
+
 
 def adaptive_work() -> None:
     pass
@@ -127,8 +129,8 @@ def test_adaptive_fallback_without_profile() -> None:
     assert scheduler.pending_count == 0
     assert all(task.status == TaskStatus.COMPLETED for task in executed)
 
-def test_run_calibrated_adaptive(monkeypatch) -> None:
 
+def test_run_calibrated_adaptive(monkeypatch) -> None:
     scheduler = TaskScheduler(FifoStrategy(), Worker())
 
     for i in range(3):
@@ -138,7 +140,7 @@ def test_run_calibrated_adaptive(monkeypatch) -> None:
         "IO-bound", 3, "Threads", 2, 3.0, 2.0
     )
 
-    def fake_calibrate(workload, function, num_tasks, repeats):
+    def fake_calibrate(workload, function, num_tasks, repeats, limits=None):
         return [result]
 
     monkeypatch.setattr(
@@ -157,3 +159,31 @@ def test_run_calibrated_adaptive(monkeypatch) -> None:
     assert len(executed) == 3
     assert scheduler.pending_count == 0
     assert all(task.status == TaskStatus.COMPLETED for task in executed)
+
+
+def test_run_calibrated_adaptive_respects_limits() -> None:
+    scheduler = TaskScheduler(FifoStrategy(), Worker())
+
+    for i in range(4):
+        scheduler.add_task(
+            Task(str(i), 1, 1, lambda: None)
+        )
+
+    results = [
+        BenchmarkResult("CPU-bound", 4, "Processes", 4, 8.0, 1.0),
+        BenchmarkResult("CPU-bound", 4, "Threads", 2, 8.0, 4.0)
+    ]
+
+    plan, executed, new_results = run_calibrated_adaptive(
+        scheduler,
+        results,
+        "CPU-bound",
+        lambda: None,
+        limits=ResourceLimits(1, 2)
+    )
+
+    assert plan.execution_method == "Threads"
+    assert plan.num_workers == 2
+    assert len(executed) == 4
+    assert all(task.status == TaskStatus.COMPLETED for task in executed)
+    assert new_results == []

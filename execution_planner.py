@@ -6,19 +6,26 @@ from exceptions import (
     InsufficientBenchmarkDataError,
     NoMatchingBenchmarkResultsError
 )
+from resource_limits import ResourceLimits
 
 
 def build_execution_plan(
-    results: list[BenchmarkResult],
-    workload: str,
-    num_tasks: int,
-    tolerance: float = 0.05,
-    allow_fallback: bool = False
+        results: list[BenchmarkResult],
+        workload: str,
+        num_tasks: int,
+        tolerance: float = 0.05,
+        allow_fallback: bool = False, limits: ResourceLimits | None = None
 ) -> ExecutionPlan:
-
     if num_tasks <= 0:
         raise ValueError("No pending tasks")
-
+    if limits is not None:
+        results = [
+            result for result in results
+            if limits.allows(
+                result.execution_method,
+                result.num_workers
+            )
+        ]
     try:
         selected = select_balanced(
             results, workload, num_tasks, tolerance

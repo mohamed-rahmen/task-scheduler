@@ -2,9 +2,12 @@ from typing import Callable
 from benchmark import benchmark_median
 from benchmark_result import BenchmarkResult
 from task_schedule import TaskScheduler
+from resource_limits import ResourceLimits
 
 
-def calibrate(workload: str, function: Callable[[], None], num_tasks: int, repeats: int = 5) -> list[BenchmarkResult]:
+def calibrate(workload: str, function: Callable[[], None], num_tasks: int, repeats: int = 5,
+              limits: ResourceLimits | None = None
+              ) -> list[BenchmarkResult]:
     if num_tasks <= 0:
         raise ValueError("Number of tasks must be positive")
     if repeats <= 0:
@@ -16,6 +19,8 @@ def calibrate(workload: str, function: Callable[[], None], num_tasks: int, repea
     for method_name, method in methods.items():
         for workers in [1, 2, 4, 8]:
             if workers > num_tasks:
+                continue
+            if limits is not None and not limits.allows(method_name, workers):
                 continue
             if method_name == "Threads" and workers == 1:
                 duration = baseline

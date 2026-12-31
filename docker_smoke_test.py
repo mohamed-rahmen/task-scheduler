@@ -3,7 +3,7 @@ from io import BytesIO
 from time import monotonic, sleep
 from zipfile import ZipFile
 
-import httpx
+import httpx2 as httpx
 from PIL import Image
 
 BASE_URL = "http://127.0.0.1:8000"

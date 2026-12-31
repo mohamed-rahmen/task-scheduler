@@ -12,7 +12,7 @@ from threading import Barrier
 from io import BytesIO
 from PIL import Image
 from fastapi.testclient import TestClient
-
+from zipfile import ZipFile
 import api.main as api_main
 from api.job_service import JobService
 from api.postgres_job_queue import PostgresJobQueue
@@ -607,12 +607,13 @@ def test_recovery_ignores_active_lease(
     assert postgres_queue.recover_expired_jobs() == 0
     assert postgres_store.get(job.job_id).status == JobStatus.RUNNING
 
+
 def test_worker_retry_after_lease_loss(
-    postgres_queue,
-    postgres_store,
-    postgres_connection_factory,
-    tmp_path,
-    monkeypatch
+        postgres_queue,
+        postgres_store,
+        postgres_connection_factory,
+        tmp_path,
+        monkeypatch
 ):
     input_dir = tmp_path / "image_data" / "uploads" / "test-upload"
     input_dir.mkdir(parents=True)
@@ -667,3 +668,90 @@ def test_worker_retry_after_lease_loss(
     assert token is not None
     assert len(list(output_root.iterdir())) == 2
     assert len(list((output_root / token).glob("*.webp"))) == 1
+
+
+def test_shared_storage_workflow(
+        postgres_queue,
+        postgres_store,
+        tmp_path,
+        monkeypatch
+):
+    api_root = tmp_path / "api"
+    worker_root = tmp_path / "worker"
+    shared_root = tmp_path / "shared"
+
+    api_root.mkdir()
+    worker_root.mkdir()
+
+    monkeypatch.setenv("TASKFLOW_FILE_STORAGE", "local")
+    monkeypatch.setenv(
+        "TASKFLOW_STORAGE_ROOT",
+        str(shared_root)
+    )
+
+    monkeypatch.setattr(api_main, "PROJECT_ROOT", api_root)
+    monkeypatch.setattr(api_main, "job_store", postgres_store)
+    monkeypatch.setattr(api_main, "job_queue", postgres_queue)
+
+    client = TestClient(api_main.app)
+
+    buffer = BytesIO()
+    Image.new("RGB", (100, 100)).save(buffer, format="PNG")
+
+    response = client.post(
+        "/jobs/images",
+        files=[
+            ("files", ("first.png", buffer.getvalue(), "image/png")),
+            ("files", ("second.png", buffer.getvalue(), "image/png"))
+        ]
+    )
+
+    assert response.status_code == 202
+
+    job_id = response.json()["job_id"]
+
+    assert postgres_store.get(job_id).status == JobStatus.PENDING
+
+    uploads_dir = shared_root / "image_data" / "uploads"
+
+    assert len(list(uploads_dir.iterdir())) == 1
+
+    assert not (api_root / "image_data").exists()
+
+    worker = JobWorker(
+        "remote-worker",
+        postgres_queue,
+        postgres_store,
+        worker_root
+    )
+
+    result = worker.run_once()
+
+    assert result.job_id == job_id
+    assert result.status == JobStatus.COMPLETED
+    assert result.completed_images == 2
+
+    result_token = postgres_store.get_result_token(job_id)
+
+    output_dir = (
+            shared_root / "image_data" / "output"
+            / job_id / result_token
+    )
+
+    assert len(list(output_dir.glob("*.webp"))) == 2
+
+    assert not (worker_root / "image_data").exists()
+
+    assert list(uploads_dir.iterdir()) == []
+
+    download = client.get("/jobs/" + job_id + "/download")
+
+    assert download.status_code == 200
+
+    with ZipFile(BytesIO(download.content)) as archive:
+        assert len(archive.namelist()) == 2
+
+        for name in archive.namelist():
+            with Image.open(BytesIO(archive.read(name))) as image:
+                assert image.format == "WEBP"
+                image.load()

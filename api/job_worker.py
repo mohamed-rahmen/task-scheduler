@@ -1,5 +1,4 @@
 import logging
-import shutil
 from pathlib import Path
 
 from api.job import Job
@@ -10,6 +9,11 @@ from benchmark_storage import load_benchmark_results
 from time import perf_counter
 from api.job_outcome import JobOutcome
 from api.lease_heartbeat import LeaseHeartbeat
+from pathlib import PurePosixPath
+from tempfile import TemporaryDirectory
+
+from api.storage import FileStorage, validate_storage_key
+from api.storage_factory import create_file_storage
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +25,8 @@ class JobWorker:
             worker_id: str,
             queue: PostgresJobQueue,
             store: JobRepository,
-            project_root: Path
+            project_root: Path,
+            storage: FileStorage | None = None
     ):
         self._worker_id = worker_id
         self._queue = queue
@@ -29,18 +34,81 @@ class JobWorker:
         self._service = JobService(store)
         self._project_root = project_root.resolve()
 
-    def _resolve_path(self, relative_path: str) -> Path:
-        path = Path(relative_path)
+        self._storage = (
+            storage
+            if storage is not None
+            else create_file_storage(self._project_root)
+        )
 
-        if path.anchor:
-            raise ValueError("Expected relative path")
+    def _validate_source_keys(
+            self,
+            source_keys: tuple[str, ...],
+            cleanup_prefix: str | None
+    ) -> None:
 
-        resolved = (self._project_root / path).resolve()
+        if cleanup_prefix is not None:
+            validate_storage_key(cleanup_prefix)
 
-        if not resolved.is_relative_to(self._project_root):
-            raise ValueError("Invalid source path")
+            input_prefix = PurePosixPath(cleanup_prefix)
 
-        return resolved
+            if input_prefix.parent != PurePosixPath(
+                    "image_data/uploads"
+            ):
+                raise ValueError("Invalid upload directory")
+
+        else:
+            input_prefix = PurePosixPath("image_data/input")
+
+        if not source_keys:
+            raise ValueError("Invalid image sources")
+
+        for key in source_keys:
+            validate_storage_key(key)
+
+            if PurePosixPath(key).parent != input_prefix:
+                raise ValueError("Invalid image source")
+
+    def _download_sources(
+            self,
+            source_keys: tuple[str, ...],
+            input_dir: Path
+    ) -> list[Path]:
+
+        sources = []
+
+        for index, key in enumerate(source_keys):
+            destination = (
+                    input_dir / str(index) / PurePosixPath(key).name
+            )
+
+            self._storage.download_file(key, destination)
+
+            sources.append(destination)
+
+        return sources
+
+    def _publish_outputs(
+            self,
+            output_dir: Path,
+            output_prefix: str,
+            expected_count: int
+    ) -> None:
+
+        validate_storage_key(output_prefix)
+
+        files = sorted(
+            file
+            for file in output_dir.glob("*.webp")
+            if file.is_file() and not file.is_symlink()
+        )
+
+        if expected_count <= 0 or len(files) != expected_count:
+            raise ValueError("Output image count mismatch")
+
+        for file in files:
+            key = output_prefix + "/" + file.name
+
+            self._storage.put_file(key, file)
 
     def run_once(self) -> Job | None:
 
@@ -49,7 +117,7 @@ class JobWorker:
         if request is None:
             return None
 
-        cleanup_dir = None
+        cleanup_prefix = None
         start = perf_counter()
 
         with LeaseHeartbeat(self._queue, request) as heartbeat:
@@ -60,34 +128,12 @@ class JobWorker:
                 if job is None:
                     raise ValueError("Job not found")
 
-                image_root = self._project_root / "image_data"
+                self._validate_source_keys(
+                    request.source_paths,
+                    request.cleanup_input_dir
+                )
 
-                if request.cleanup_input_dir is not None:
-                    candidate = self._resolve_path(
-                        request.cleanup_input_dir
-                    )
-
-                    uploads_root = (image_root / "uploads").resolve()
-
-                    if candidate.parent != uploads_root:
-                        raise ValueError("Invalid upload directory")
-
-                    cleanup_dir = candidate
-                    input_dir = candidate
-
-                else:
-                    input_dir = (image_root / "input").resolve()
-
-                sources = [
-                    self._resolve_path(path)
-                    for path in request.source_paths
-                ]
-
-                if any(
-                        path.parent != input_dir or not path.is_file()
-                        for path in sources
-                ):
-                    raise ValueError("Invalid image sources")
+                cleanup_prefix = request.cleanup_input_dir
 
                 benchmark_path = (
                         self._project_root / "image_benchmark_results.json"
@@ -99,18 +145,39 @@ class JobWorker:
                     else []
                 )
 
-                output_dir = (
-                        image_root / "output"
-                        / request.job_id
-                        / request.claim_token
-                )
+                with TemporaryDirectory(
+                        prefix="taskflow-worker-"
+                ) as temp_dir:
 
-                outcome = self._service.process(
-                    job,
-                    sources,
-                    output_dir,
-                    results
-                )
+                    workspace = Path(temp_dir)
+
+                    sources = self._download_sources(
+                        request.source_paths,
+                        workspace / "input"
+                    )
+
+                    output_dir = workspace / "output"
+
+                    outcome = self._service.process(
+                        job,
+                        sources,
+                        output_dir,
+                        results
+                    )
+
+                    if outcome.error is None and outcome.failed_images == 0:
+                        output_prefix = (
+                                "image_data/output/"
+                                + request.job_id
+                                + "/"
+                                + request.claim_token
+                        )
+
+                        self._publish_outputs(
+                            output_dir,
+                            output_prefix,
+                            job.total_images
+                        )
 
             except Exception:
                 logger.exception("Worker execution failed")
@@ -139,7 +206,11 @@ class JobWorker:
                 logger.warning("Job result rejected")
                 return None
 
-        if cleanup_dir is not None:
-            shutil.rmtree(cleanup_dir, ignore_errors=True)
+        if cleanup_prefix is not None:
+            try:
+                self._storage.delete_prefix(cleanup_prefix)
+
+            except Exception:
+                logger.exception("Failed to clean up input files")
 
         return result

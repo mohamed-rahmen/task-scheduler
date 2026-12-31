@@ -18,6 +18,10 @@ from api.repository_factory import create_job_repository
 from api.job import JobStatus
 from api.result_service import create_result_archive
 from api.postgres_job_queue import PostgresJobQueue
+from tempfile import TemporaryDirectory
+from api.storage_factory import create_file_storage
+from api.storage_service import publish_job_inputs
+from api.result_service import create_storage_result_archive
 
 app = FastAPI(
     title="TaskFlow API",
@@ -56,18 +60,17 @@ def _submit_image_job(
         input_dir: Path | None = None
 ) -> Job:
     if job_queue is not None:
-        source_paths = [
-            path.relative_to(PROJECT_ROOT).as_posix()
-            for path in sources
-        ]
+        storage = create_file_storage(PROJECT_ROOT)
 
-        cleanup_dir = (
-            input_dir.relative_to(PROJECT_ROOT).as_posix()
-            if input_dir is not None
-            else None
+        source_keys, cleanup_prefix = publish_job_inputs(
+            storage,
+            sources
         )
 
-        return job_queue.enqueue(source_paths, cleanup_dir)
+        return job_queue.enqueue(
+            source_keys,
+            cleanup_prefix
+        )
 
     benchmark_path = PROJECT_ROOT / "image_benchmark_results.json"
 
@@ -160,23 +163,46 @@ def create_demo_job(background_tasks: BackgroundTasks) -> Job:
     return _submit_image_job(sources, background_tasks)
 
 
-@app.post("/jobs/images", status_code=202)
-def create_image_job(
-        background_tasks: BackgroundTasks,
-        files: list[UploadFile] = File(...)
-) -> Job:
-    input_dir = (
-            PROJECT_ROOT / "image_data" / "uploads" / uuid4().hex
-    )
-
+def _save_validated_uploads(
+        files: list[UploadFile],
+        input_dir: Path
+) -> list[Path]:
     try:
-        sources = save_uploaded_images(files, input_dir)
+        return save_uploaded_images(files, input_dir)
 
     except ValueError as error:
         raise HTTPException(
             status_code=400,
             detail="Invalid images or upload limits exceeded"
         ) from error
+
+
+@app.post("/jobs/images", status_code=202)
+def create_image_job(
+        background_tasks: BackgroundTasks,
+        files: list[UploadFile] = File(...)
+) -> Job:
+    if job_queue is not None:
+        with TemporaryDirectory(
+                prefix="taskflow-upload-"
+        ) as temp_dir:
+            input_dir = Path(temp_dir) / "input"
+
+            sources = _save_validated_uploads(
+                files,
+                input_dir
+            )
+
+            return _submit_image_job(
+                sources,
+                background_tasks
+            )
+
+    input_dir = (
+            PROJECT_ROOT / "image_data" / "uploads" / uuid4().hex
+    )
+
+    sources = _save_validated_uploads(files, input_dir)
 
     return _submit_image_job(
         sources,
@@ -201,18 +227,33 @@ def download_job(job_id: str):
             detail="Job is not completed"
         )
 
-    output_dir = (
-            PROJECT_ROOT / "image_data" / "output" / job.job_id
-    )
     result_token = job_store.get_result_token(job_id)
 
-    if result_token is not None:
-        output_dir = output_dir / result_token
     try:
-        archive_path = create_result_archive(
-            output_dir,
-            job.completed_images
-        )
+        if result_token is not None:
+
+            output_prefix = (
+                    "image_data/output/"
+                    + job.job_id
+                    + "/"
+                    + result_token
+            )
+
+            archive_path = create_storage_result_archive(
+                create_file_storage(PROJECT_ROOT),
+                output_prefix,
+                job.completed_images
+            )
+
+        else:
+            output_dir = (
+                    PROJECT_ROOT / "image_data" / "output" / job.job_id
+            )
+
+            archive_path = create_result_archive(
+                output_dir,
+                job.completed_images
+            )
 
     except FileNotFoundError:
         raise HTTPException(

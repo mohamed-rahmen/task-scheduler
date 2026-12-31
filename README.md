@@ -111,6 +111,6 @@ The system has been validated locally with Docker Compose and through GitHub Act
 
 ## Author
 
-Mohammad Abdulrahman
+Mohammad Abd El Rahman
 
 B.Sc. in Computer Science and Mathematics — The Hebrew University of Jerusalem

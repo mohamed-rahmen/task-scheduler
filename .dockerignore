@@ -1,0 +1,14 @@
+.git
+.idea
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.env
+.env.*
+image_data/
+*.zip
+*.log
+benchmark_results.json
+duration_history.json
+image_benchmark_results.json

@@ -1,0 +1,64 @@
+x-taskflow: &taskflow
+  image: taskflow:local
+  build: .
+  environment:
+    TASKFLOW_DB_HOST: db
+    TASKFLOW_DB_PORT: "5432"
+    TASKFLOW_DB_NAME: taskflow
+    TASKFLOW_DB_USER: taskflow_app
+    TASKFLOW_DB_PASSWORD: "${TASKFLOW_DOCKER_DB_PASSWORD:?Missing database password}"
+    TASKFLOW_JOB_STORE: postgres
+    TASKFLOW_EXECUTION_MODE: queue
+    TASKFLOW_FILE_STORAGE: local
+    TASKFLOW_STORAGE_ROOT: /storage
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow_app
+      POSTGRES_PASSWORD: "${TASKFLOW_DOCKER_DB_PASSWORD:?Missing database password}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U taskflow_app -d taskflow" ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  db-init:
+    <<: *taskflow
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - chown -R taskflow:taskflow /storage && python -m api.database
+    volumes:
+      - shared_data:/storage
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *taskflow
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - shared_data:/storage
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *taskflow
+    command: [ "python", "-m", "api.worker_main" ]
+    volumes:
+      - shared_data:/storage
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
+  shared_data:

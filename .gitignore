@@ -7,3 +7,6 @@ benchmark_results.json
 duration_history.json
 image_data/
 image_benchmark_results.json
+.env
+.env.*
+!.env.example

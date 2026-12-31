@@ -5,6 +5,7 @@ import pytest
 from exceptions import InvalidTaskStateError
 from worker import execute_task
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 
 
 def test_worker_success() -> None:
@@ -76,7 +77,10 @@ def do_nothing() -> None:
 def test_execute_task_in_process() -> None:
     task = Task("A", 5, 1, do_nothing)
 
-    with ProcessPoolExecutor(max_workers=1) as executor:
+    with ProcessPoolExecutor(
+            max_workers=1,
+            mp_context=get_context("spawn")
+    ) as executor:
         future = executor.submit(execute_task, task)
         result = future.result(timeout=20)
 

@@ -10,6 +10,7 @@ from task_execution_result import TaskExecutionResult
 from worker import execute_task
 from concurrent.futures import wait, FIRST_COMPLETED
 from concurrent.futures.process import BrokenProcessPool
+from multiprocessing import get_context
 
 
 class TaskScheduler:
@@ -89,7 +90,10 @@ class TaskScheduler:
         if num_workers <= 0:
             raise ValueError("Number of workers must be positive")
         executed_tasks: list[Task] = []
-        with ProcessPoolExecutor(max_workers=num_workers) as executor:
+        with ProcessPoolExecutor(
+                max_workers=num_workers,
+                mp_context=get_context("spawn")
+        ) as executor:
             in_flight: dict[Future[TaskExecutionResult], Task] = {}
             try:
                 for _ in range(num_workers):

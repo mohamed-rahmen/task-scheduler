@@ -23,16 +23,14 @@ Image processing serves as a practical workload for demonstrating the underlying
 flowchart TD
     Client[Client] --> API[FastAPI REST API]
     API --> DB[(PostgreSQL Job Queue)]
-    API --> Storage[(Shared Storage)]
-    DB --> W1[Worker 1]
-    DB --> W2[Worker 2]
-    W1 --> Engine[Adaptive Execution Engine]
-    W2 --> Engine
-    Engine --> Storage
-    Storage --> API
+    API <--> Storage[(Shared Storage)]
+    DB <--> W1["Worker 1 — Adaptive Execution Engine"]
+    DB <--> W2["Worker 2 — Adaptive Execution Engine"]
+    W1 <--> Storage
+    W2 <--> Storage
 ```
 
-The API accepts jobs and stores input files. Independent workers claim jobs from PostgreSQL, process them through the execution engine, and publish the results to shared storage.
+The API accepts asynchronous jobs and stores input files. Independent workers claim jobs from PostgreSQL, process them using their own adaptive execution engines, and publish the results to shared storage.
 
 ## Technology Stack
 

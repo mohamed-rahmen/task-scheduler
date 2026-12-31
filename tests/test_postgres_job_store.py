@@ -16,6 +16,8 @@ from zipfile import ZipFile
 import api.main as api_main
 from api.job_service import JobService
 from api.postgres_job_queue import PostgresJobQueue
+import boto3
+from moto import mock_aws
 
 
 @pytest.fixture
@@ -755,3 +757,100 @@ def test_shared_storage_workflow(
             with Image.open(BytesIO(archive.read(name))) as image:
                 assert image.format == "WEBP"
                 image.load()
+
+
+def test_s3_storage_workflow(
+        postgres_queue,
+        postgres_store,
+        tmp_path,
+        monkeypatch
+):
+    api_root = tmp_path / "api"
+    worker_root = tmp_path / "worker"
+
+    api_root.mkdir()
+    worker_root.mkdir()
+
+    bucket = "taskflow-integration-test"
+
+    monkeypatch.setenv("TASKFLOW_FILE_STORAGE", "s3")
+    monkeypatch.setenv("TASKFLOW_S3_BUCKET", bucket)
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+
+    monkeypatch.setattr(api_main, "PROJECT_ROOT", api_root)
+    monkeypatch.setattr(api_main, "job_store", postgres_store)
+    monkeypatch.setattr(api_main, "job_queue", postgres_queue)
+
+    with mock_aws():
+        s3 = boto3.client("s3")
+        s3.create_bucket(Bucket=bucket)
+
+        client = TestClient(api_main.app)
+
+        buffer = BytesIO()
+        Image.new("RGB", (100, 100)).save(buffer, format="PNG")
+
+        response = client.post(
+            "/jobs/images",
+            files=[
+                ("files", ("first.png", buffer.getvalue(), "image/png")),
+                ("files", ("second.png", buffer.getvalue(), "image/png"))
+            ]
+        )
+
+        assert response.status_code == 202
+
+        job_id = response.json()["job_id"]
+
+        assert postgres_store.get(job_id).status == JobStatus.PENDING
+
+        uploads = s3.list_objects_v2(
+            Bucket=bucket,
+            Prefix="image_data/uploads/"
+        )
+
+        assert uploads["KeyCount"] == 2
+        assert not (api_root / "image_data").exists()
+
+        worker = JobWorker(
+            "s3-worker",
+            postgres_queue,
+            postgres_store,
+            worker_root
+        )
+
+        result = worker.run_once()
+
+        assert result.job_id == job_id
+        assert result.status == JobStatus.COMPLETED
+        assert result.completed_images == 2
+
+        result_token = postgres_store.get_result_token(job_id)
+        assert result_token is not None
+
+        outputs = s3.list_objects_v2(
+            Bucket=bucket,
+            Prefix=f"image_data/output/{job_id}/{result_token}/"
+        )
+
+        assert outputs["KeyCount"] == 2
+
+        uploads = s3.list_objects_v2(
+            Bucket=bucket,
+            Prefix="image_data/uploads/"
+        )
+
+        assert uploads["KeyCount"] == 0
+        assert not (worker_root / "image_data").exists()
+
+        download = client.get("/jobs/" + job_id + "/download")
+
+        assert download.status_code == 200
+
+        with ZipFile(BytesIO(download.content)) as archive:
+            assert len(archive.namelist()) == 2
+
+            for name in archive.namelist():
+                with Image.open(BytesIO(archive.read(name))) as image:
+                    assert image.format == "WEBP"
+                    image.load()

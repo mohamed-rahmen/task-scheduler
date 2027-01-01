@@ -4,6 +4,7 @@ The CI proxy is plain HTTP, not the public deployment's HTTPS. Explicitly
 forwarding the Secure cookie simulates the browser's HTTPS cookie handling;
 the deployed browser must use HTTPS.
 """
+from contextlib import closing
 from io import BytesIO
 from time import monotonic, sleep
 from zipfile import ZipFile
@@ -42,7 +43,7 @@ def complete(client, job):
 
 
 def main():
-    with browser() as alice, browser() as bob:
+    with closing(browser()) as alice, closing(browser()) as bob:
         assert alice.get("/health").json()["demo_mode"] is True
         assert alice.post("/jobs/demo").status_code == 403
         response = alice.post("/jobs/demo", headers=WRITE)

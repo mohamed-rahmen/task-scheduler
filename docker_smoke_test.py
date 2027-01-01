@@ -1,3 +1,4 @@
+import os
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from time import monotonic, sleep
@@ -6,7 +7,10 @@ from zipfile import ZipFile
 import httpx2 as httpx
 from PIL import Image
 
-BASE_URL = "http://127.0.0.1:8000"
+BASE_URL = os.getenv(
+    "TASKFLOW_SMOKE_BASE_URL",
+    "http://127.0.0.1:8000"
+).rstrip("/")
 
 
 def submit_job(data):
@@ -24,7 +28,10 @@ def verify_job(job_id):
     deadline = monotonic() + 60
 
     while monotonic() < deadline:
-        response = httpx.get(BASE_URL + "/jobs/" + job_id)
+        response = httpx.get(
+            BASE_URL + "/jobs/" + job_id
+        )
+
         response.raise_for_status()
 
         job = response.json()
@@ -50,9 +57,12 @@ def verify_job(job_id):
 
     with ZipFile(BytesIO(response.content)) as archive:
         names = archive.namelist()
+
         assert len(names) == 1
 
-        with Image.open(BytesIO(archive.read(names[0]))) as image:
+        with Image.open(
+                BytesIO(archive.read(names[0]))
+        ) as image:
             assert image.format == "WEBP"
             image.load()
 
@@ -60,9 +70,13 @@ def verify_job(job_id):
 
 
 if __name__ == "__main__":
+    print(f"Smoke test target: {BASE_URL}")
+
     buffer = BytesIO()
+
     Image.new("RGB", (1200, 800), "blue").save(
-        buffer, format="PNG"
+        buffer,
+        format="PNG"
     )
 
     data = buffer.getvalue()

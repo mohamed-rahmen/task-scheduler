@@ -13,3 +13,4 @@ benchmark_results.json
 duration_history.json
 image_benchmark_results.json
 frontend/
+docs/

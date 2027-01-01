@@ -96,7 +96,7 @@ The frontend provides:
 - Multi-image drag-and-drop submissions.
 - Job status updates and image processing progress.
 - Job search, status filtering, and newest-first ordering.
-- Interactive job details with downloadable results.
+- Interactive Job Inspector with execution stages, processing progress, error details, and downloadable results.
 - Execution duration charts for recent completed jobs.
 - Responsive light and dark themes.
 

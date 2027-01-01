@@ -1,5 +1,5 @@
 x-taskflow: &taskflow
-  image: taskflow:local
+  image: "${TASKFLOW_BACKEND_IMAGE:-taskflow:local}"
   build: .
   environment:
     TASKFLOW_DB_HOST: db
@@ -60,7 +60,7 @@ services:
         condition: service_completed_successfully
 
   frontend:
-    image: taskflow-frontend:local
+    image: "${TASKFLOW_FRONTEND_IMAGE:-taskflow-frontend:local}"
     build:
       context: ./frontend
     ports:

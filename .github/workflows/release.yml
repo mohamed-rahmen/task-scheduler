@@ -1,0 +1,80 @@
+name: TaskFlow Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Prepare release metadata
+        run: |
+          version="$GITHUB_REF_NAME"
+
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid release version: $version"
+            exit 1
+          fi
+
+          repository="${GITHUB_REPOSITORY,,}"
+
+          echo "BACKEND_IMAGE=ghcr.io/${repository}-backend:${version}" >> "$GITHUB_ENV"
+          echo "FRONTEND_IMAGE=ghcr.io/${repository}-frontend:${version}" >> "$GITHUB_ENV"
+
+      - name: Build backend image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
+            --tag "$BACKEND_IMAGE" \
+            .
+
+      - name: Build frontend image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
+            --tag "$FRONTEND_IMAGE" \
+            ./frontend
+
+      - name: Login to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" \
+            --password-stdin
+
+      - name: Publish backend image
+        run: docker push "$BACKEND_IMAGE"
+
+      - name: Publish frontend image
+        run: docker push "$FRONTEND_IMAGE"
+
+      - name: Release summary
+        run: |
+          echo "## TaskFlow $GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Backend: $BACKEND_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Frontend: $FRONTEND_IMAGE" >> "$GITHUB_STEP_SUMMARY"

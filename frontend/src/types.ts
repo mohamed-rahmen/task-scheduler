@@ -17,6 +17,7 @@ export interface Job {
 export interface Health {
   status: string
   service: string
+  demo_mode?: boolean
 }
 
 export interface Resources {

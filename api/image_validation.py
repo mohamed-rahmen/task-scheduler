@@ -6,8 +6,13 @@ MAX_PIXELS = 25_000_000
 ALLOWED_FORMATS = {"JPEG", "PNG"}
 
 
-def validate_image(path: Path) -> str:
-    if path.stat().st_size > MAX_FILE_SIZE:
+def validate_image(
+        path: Path, *, max_file_size: int | None = None,
+        max_pixels: int | None = None
+) -> str:
+    max_file_size = MAX_FILE_SIZE if max_file_size is None else max_file_size
+    max_pixels = MAX_PIXELS if max_pixels is None else max_pixels
+    if path.stat().st_size > max_file_size:
         raise ValueError("Image file is too large")
 
     try:
@@ -18,7 +23,7 @@ def validate_image(path: Path) -> str:
 
             width, height = image.size
 
-            if width * height > MAX_PIXELS:
+            if width * height > max_pixels:
                 raise ValueError("Image resolution is too large")
 
             image.load()

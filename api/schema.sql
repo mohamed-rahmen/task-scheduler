@@ -59,3 +59,7 @@ ALTER TABLE job_requests
     ADD COLUMN IF NOT EXISTS claim_token TEXT,
     ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS result_token TEXT;
+
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS demo_owner TEXT;
+CREATE INDEX IF NOT EXISTS jobs_demo_owner_created_idx
+    ON jobs (demo_owner, created_at) WHERE demo_owner IS NOT NULL;

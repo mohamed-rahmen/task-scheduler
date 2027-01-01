@@ -1,9 +1,10 @@
 import {useRef, useState} from 'react'
 import type {FormEvent, DragEvent} from 'react'
 import {CloudUpload, Send} from 'lucide-react'
-import {submitImages} from '../api'
+import {submitDemo, submitImages} from '../api'
 
-export default function UploadForm() {
+export default function UploadForm({demoMode = false}: {demoMode?: boolean}) {
+    const maxFiles = demoMode ? 4 : 64
     const inputRef = useRef<HTMLInputElement>(null)
 
     const [files, setFiles] = useState<File[]>([])
@@ -22,12 +23,18 @@ export default function UploadForm() {
             return
         }
 
-        if (selected.length > 64) {
+        if (selected.length > maxFiles) {
             setFiles([])
-            setError('A job can contain up to 64 images.')
+            setError(`A job can contain up to ${maxFiles} images.`)
             return
         }
 
+        if (demoMode && (selected.some((file) => file.size > 3 * 1024 * 1024) ||
+            selected.reduce((total, file) => total + file.size, 0) > 10 * 1024 * 1024)) {
+            setFiles([])
+            setError('Demo limit: 3 MiB per image and 10 MiB total.')
+            return
+        }
         setFiles(selected)
     }
 
@@ -63,9 +70,28 @@ export default function UploadForm() {
         }
     }
 
+    async function handleSample() {
+        if (submitting) return
+        setSubmitting(true)
+        setError(null)
+        setMessage(null)
+        try {
+            const job = await submitDemo()
+            setMessage(`Sample job submitted successfully: ${job.job_id}`)
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Sample submission failed')
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
     return (
         <section className="upload-panel">
             <h2>Submit New Job</h2>
+            {demoMode && (
+                <p>Public demo · Jobs and results are scoped to this browser session and expire after one hour.
+                    Upload only non-sensitive images, or try the built-in samples.</p>
+            )}
 
             <form className="upload-form" onSubmit={handleSubmit}>
                 <input
@@ -100,7 +126,9 @@ export default function UploadForm() {
 
                     <span>or click to browse files</span>
 
-                    <small>PNG, JPG, JPEG — up to 64 images</small>
+                    <small>{demoMode
+                        ? 'PNG, JPEG — up to 4 images, 3 MiB each, 4 megapixels each, 10 MiB total'
+                        : 'PNG, JPG, JPEG — up to 64 images'}</small>
                 </button>
 
                 {files.length > 0 && (
@@ -133,6 +161,12 @@ export default function UploadForm() {
                         </button>
                     )}
 
+                    {demoMode && (
+                        <button className="clear-button" type="button" disabled={submitting}
+                                onClick={() => void handleSample()}>
+                            Try Sample Images
+                        </button>
+                    )}
                     <button
                         className="submit-button"
                         type="submit"

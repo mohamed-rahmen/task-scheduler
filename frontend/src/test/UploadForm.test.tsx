@@ -3,11 +3,12 @@ import {fireEvent, render, screen} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import UploadForm from '../components/UploadForm'
-import {submitImages} from '../api'
+import {submitDemo, submitImages} from '../api'
 import type {Job} from '../types'
 
 vi.mock('../api', () => ({
     submitImages: vi.fn(),
+    submitDemo: vi.fn(),
 }))
 
 const submittedJob: Job = {
@@ -29,6 +30,7 @@ function createImage(name = 'photo.png') {
 describe('UploadForm', () => {
     beforeEach(() => {
         vi.mocked(submitImages).mockReset()
+        vi.mocked(submitDemo).mockReset()
     })
 
     it('disables submission without selected files', () => {
@@ -164,6 +166,36 @@ describe('UploadForm', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent(
             'Server unavailable',
         )
+    })
+
+    it('submits built-in samples only in demo mode', async () => {
+        const user = userEvent.setup()
+        vi.mocked(submitDemo).mockResolvedValue(submittedJob)
+        render(<UploadForm demoMode/>)
+        await user.click(screen.getByRole('button', {name: 'Try Sample Images'}))
+        expect(submitDemo).toHaveBeenCalledTimes(1)
+        expect(await screen.findByRole('status')).toHaveTextContent('Sample job submitted successfully')
+    })
+
+    it('enforces the demo image count limit', () => {
+        render(<UploadForm demoMode/>)
+        fireEvent.drop(screen.getByRole('button', {name: /drag & drop images/i}), {
+            dataTransfer: {files: Array.from({length: 5}, (_, i) => createImage(`${i}.png`))},
+        })
+        expect(screen.getByRole('alert')).toHaveTextContent('up to 4 images')
+    })
+
+    it('enforces the demo byte limit', () => {
+        render(<UploadForm demoMode/>)
+        fireEvent.drop(screen.getByRole('button', {name: /drag & drop images/i}), {
+            dataTransfer: {files: [new File([new Uint8Array(3 * 1024 * 1024 + 1)], 'large.png')]},
+        })
+        expect(screen.getByRole('alert')).toHaveTextContent('3 MiB per image')
+    })
+
+    it('does not show samples in local mode', () => {
+        render(<UploadForm/>)
+        expect(screen.queryByRole('button', {name: 'Try Sample Images'})).not.toBeInTheDocument()
     })
 
     it('clears selected images', async () => {

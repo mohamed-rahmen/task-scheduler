@@ -1,0 +1,21 @@
+# Always use a NEW project and fresh volumes for the public demo.
+# Example: docker compose -p taskflow-public -f compose.yaml -f compose.demo.yaml up -d --scale worker=1
+services:
+  db:
+    restart: unless-stopped
+  api:
+    command: ["python", "-m", "uvicorn", "api.public_demo:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--limit-concurrency", "24"]
+    environment:
+      TASKFLOW_DEMO_SECRET: "${TASKFLOW_DEMO_SECRET:?Missing demo secret}"
+      TASKFLOW_DEMO_ISOLATED: "1"
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+  worker:
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+  frontend:
+    volumes:
+      - ./frontend/nginx.demo.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped

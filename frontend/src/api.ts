@@ -10,7 +10,13 @@ async function request<T>(
 
     if (!response.ok) {
         const message = await response.text()
-        throw new Error(message || `HTTP ${response.status}`)
+        let detail: unknown
+        try {
+            detail = (JSON.parse(message) as {detail?: unknown}).detail
+        } catch {
+            // A proxy may return plain text or an HTML error page.
+        }
+        throw new Error(typeof detail === 'string' ? detail : `Request failed (HTTP ${response.status})`)
     }
 
     return response.json() as Promise<T>
@@ -41,7 +47,15 @@ export function submitImages(files: File[]): Promise<Job> {
 
     return request<Job>('/jobs/images', {
         method: 'POST',
+        headers: {'X-TaskFlow-Demo': '1'},
         body: formData,
+    })
+}
+
+export function submitDemo(): Promise<Job> {
+    return request<Job>('/jobs/demo', {
+        method: 'POST',
+        headers: {'X-TaskFlow-Demo': '1'},
     })
 }
 

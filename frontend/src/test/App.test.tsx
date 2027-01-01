@@ -23,6 +23,7 @@ vi.mock('../api', () => ({
     getResources: vi.fn(),
     getJobs: vi.fn(),
     submitImages: vi.fn(),
+    submitDemo: vi.fn(),
     getDownloadUrl: (id: string) =>
         `/api/jobs/${id}/download`,
 }))

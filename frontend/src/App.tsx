@@ -25,6 +25,7 @@ function App() {
     useEffect(() => {
         let active = true
         let timer: number | undefined
+        let refreshDelay = 2000
 
         async function loadDashboard() {
             try {
@@ -37,6 +38,7 @@ function App() {
 
                 if (!active) return
 
+                refreshDelay = healthData.demo_mode ? 5000 : 2000
                 setHealth(healthData)
                 setResources(resourcesData)
                 setJobs(jobsData)
@@ -53,7 +55,7 @@ function App() {
 
                     timer = window.setTimeout(() => {
                         void loadDashboard()
-                    }, 2000)
+                    }, refreshDelay)
                 }
             }
         }
@@ -97,7 +99,7 @@ function App() {
 
                     <PerformanceChart jobs={jobs}/>
 
-                    <UploadForm/>
+                    <UploadForm demoMode={health?.demo_mode === true}/>
 
                     <JobTable jobs={jobs}/>
                 </>

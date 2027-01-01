@@ -1,15 +1,21 @@
 import {useEffect, useState} from 'react'
 import {getHealth, getResources, getJobs} from './api'
 import type {Health, Resources, Job} from './types'
+import {useTheme} from './hooks/useTheme'
 
 import DashboardHeader from './components/DashboardHeader'
 import DashboardStats from './components/DashboardStats'
+import DashboardFooter from './components/DashboardFooter'
+import PerformanceChart from './components/PerformanceChart'
 import UploadForm from './components/UploadForm'
 import JobTable from './components/JobTable'
-import DashboardFooter from './components/DashboardFooter'
+
 import './App.css'
+import './theme.css'
 
 function App() {
+    const {theme, toggleTheme} = useTheme()
+
     const [health, setHealth] = useState<Health | null>(null)
     const [resources, setResources] = useState<Resources | null>(null)
     const [jobs, setJobs] = useState<Job[]>([])
@@ -66,6 +72,8 @@ function App() {
                 health={health}
                 loading={loading}
                 error={error}
+                theme={theme}
+                toggleTheme={toggleTheme}
             />
 
             {loading && <p>Loading dashboard...</p>}
@@ -87,12 +95,15 @@ function App() {
 
                     <DashboardStats jobs={jobs}/>
 
+                    <PerformanceChart jobs={jobs}/>
+
                     <UploadForm/>
 
                     <JobTable jobs={jobs}/>
                 </>
             )}
-            <DashboardFooter />
+
+            <DashboardFooter/>
         </main>
     )
 }

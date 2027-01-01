@@ -2,6 +2,7 @@ import {useState} from 'react'
 import {Download} from 'lucide-react'
 import type {Job, JobStatus} from '../types'
 import {getDownloadUrl} from '../api'
+import JobInspector from './JobInspector'
 
 interface JobTableProps {
     jobs: Job[]
@@ -13,6 +14,13 @@ export default function JobTable({jobs}: JobTableProps) {
     const [search, setSearch] = useState('')
     const [statusFilter, setStatusFilter] =
         useState<StatusFilter>('all')
+
+    const [selectedJobId, setSelectedJobId] =
+        useState<string | null>(null)
+
+    const selectedJob = jobs.find(
+        (job) => job.job_id === selectedJobId,
+    )
 
     const filteredJobs = jobs
         .filter((job) => {
@@ -84,8 +92,18 @@ export default function JobTable({jobs}: JobTableProps) {
                         <tbody>
                         {filteredJobs.map((job) => (
                             <tr key={job.job_id}>
-                                <td className="job-id" title={job.job_id}>
-                                    {job.job_id.slice(0, 12)}...
+                                <td className="job-id">
+                                    <button
+                                        type="button"
+                                        className="job-details-button"
+                                        title={job.job_id}
+                                        aria-label={`Inspect job ${job.job_id}`}
+                                        onClick={() =>
+                                            setSelectedJobId(job.job_id)
+                                        }
+                                    >
+                                        {job.job_id.slice(0, 12)}...
+                                    </button>
                                 </td>
 
                                 <td>
@@ -142,6 +160,13 @@ export default function JobTable({jobs}: JobTableProps) {
                         </tbody>
                     </table>
                 </div>
+            )}
+
+            {selectedJob && (
+                <JobInspector
+                    job={selectedJob}
+                    onClose={() => setSelectedJobId(null)}
+                />
             )}
         </section>
     )
